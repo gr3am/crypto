@@ -4,7 +4,6 @@ import os
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 from support.kt2_kdf import derive_key
 
@@ -60,15 +59,15 @@ def _derive_key(secret: int, exchange: Exchange, salt: bytes) -> bytes:
 
 
 def write_new_file(destination: Path, data: bytes) -> None:
-    """Записывает файл целиком и публикует его без замены существующего."""
-    temporary = NamedTemporaryFile(dir=destination.parent, prefix=".kt2-", delete=False)
-    temporary_path = Path(temporary.name)
+    """Записывает новый файл. При ошибке записи убирает неполный результат."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(destination, flags, 0o600)
     try:
-        with temporary:
-            temporary.write(data)
-        os.link(temporary_path, destination)
-    finally:
-        temporary_path.unlink(missing_ok=True)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+    except OSError:
+        destination.unlink(missing_ok=True)
+        raise
 
 
 def run_roundtrip(method: str, source: Path, packed: Path, restored: Path) -> RoundTripResult:

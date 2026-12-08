@@ -1,5 +1,7 @@
 import json
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -244,6 +246,25 @@ def test_cli_protects_existing_files(tmp_path, capsys):
     assert source.read_bytes() == b"input"
     assert restored.read_bytes() == b"existing"
     assert not packed.exists()
+
+
+def test_failed_write_removes_incomplete_file(tmp_path, monkeypatch):
+    destination = tmp_path / "output.bin"
+    original_fdopen = workflow.os.fdopen
+
+    @contextmanager
+    def interrupted_write(descriptor, mode):
+        with original_fdopen(descriptor, mode) as stream:
+            def fail_write(_data):
+                stream.write(b"partial")
+                raise OSError("Имитированная ошибка записи")
+
+            yield SimpleNamespace(write=fail_write)
+
+    monkeypatch.setattr(workflow.os, "fdopen", interrupted_write)
+    with pytest.raises(OSError, match="Имитированная"):
+        workflow.write_new_file(destination, b"complete")
+    assert not destination.exists()
 
 
 def test_file_cycle_really_reopens_the_container(tmp_path, monkeypatch):
