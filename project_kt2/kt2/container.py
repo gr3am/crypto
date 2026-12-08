@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 from . import dh, rsa_kem
+from .aes import BLOCK_SIZE
 from .dh_parameters import require_int, validate_group
 from .symmetric import validate_ciphertext
 
@@ -25,7 +26,28 @@ class Container:
     exchange: Exchange
 
 
+def _validate_container(container: Container) -> None:
+    if not isinstance(container, Container):
+        raise ValueError("Ожидается объект Container")
+    if not isinstance(container.salt, bytes) or len(container.salt) != SALT_SIZE:
+        raise ValueError("Поле salt должно содержать 32 байта")
+    if not isinstance(container.iv, bytes) or not isinstance(container.ciphertext, bytes):
+        raise ValueError("IV и шифртекст должны быть байтовыми строками")
+    validate_ciphertext(container.iv, container.ciphertext)
+    exchange = container.exchange
+    if isinstance(exchange, rsa_kem.RsaExchange):
+        rsa_kem.validate_public_key(exchange.n, exchange.e)
+        rsa_kem.validate_encapsulation(exchange.c, exchange.n)
+    elif isinstance(exchange, dh.DhExchange):
+        validate_group(exchange.p, exchange.g)
+        require_int(exchange.a_public, 2, exchange.p - 1)
+        require_int(exchange.b_public, 2, exchange.p - 1)
+    else:
+        raise ValueError("Неизвестный тип открытых данных обмена")
+
+
 def encode(container: Container) -> bytes:
+    _validate_container(container)
     exchange = container.exchange
     if isinstance(exchange, rsa_kem.RsaExchange):
         method = rsa_kem.METHOD
@@ -90,15 +112,10 @@ def _decode_exchange(method: str, fields: dict[str, object]) -> Exchange:
     if method == rsa_kem.METHOD:
         _check_fields(fields, {"n", "e", "c"}, "RSA-KEM")
         n, e, c = (int.from_bytes(_hex_bytes(fields[name], 8, name), "big") for name in ("n", "e", "c"))
-        rsa_kem.validate_public_key(n, e)
-        rsa_kem.validate_encapsulation(c, n)
         return rsa_kem.RsaExchange(n, e, c)
 
     _check_fields(fields, {"p", "g", "A", "B"}, "DH")
     p, g, a, b = (int.from_bytes(_hex_bytes(fields[name], 4, name), "big") for name in ("p", "g", "A", "B"))
-    validate_group(p, g)
-    require_int(a, 2, p - 1)
-    require_int(b, 2, p - 1)
     return dh.DhExchange(p, g, a, b)
 
 
@@ -117,7 +134,8 @@ def decode(raw: bytes) -> Container:
     if method not in (rsa_kem.METHOD, dh.METHOD):
         raise ValueError("Неизвестный механизм получения секрета")
     salt = _hex_bytes(data["salt"], SALT_SIZE, "salt")
-    iv = _hex_bytes(data["iv"], 16, "iv")
+    iv = _hex_bytes(data["iv"], BLOCK_SIZE, "iv")
     ciphertext = _ciphertext(data["ciphertext"])
-    validate_ciphertext(iv, ciphertext)
-    return Container(salt, iv, ciphertext, _decode_exchange(method, data["exchange"]))
+    container = Container(salt, iv, ciphertext, _decode_exchange(method, data["exchange"]))
+    _validate_container(container)
+    return container

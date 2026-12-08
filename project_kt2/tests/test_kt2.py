@@ -1,5 +1,6 @@
 import json
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,7 +32,7 @@ def test_cbc_known_vector_and_full_padding():
     key = bytes.fromhex("2b7e151628aed2a6abf7158809cf4f3c")
     iv = bytes(range(16))
     data = bytes.fromhex("6bc1bee22e409f96e93d7e117393172a" "ae2d8a571e03ac9c9eb76fac45af8e51")
-    expected = bytes.fromhex("7649abac8119b246cee98e9b12e9197d5" "086cb9b507219ee95db113a917678b2")
+    expected = bytes.fromhex("7649abac8119b246cee98e9b12e9197d" "5086cb9b507219ee95db113a917678b2")
     ciphertext = symmetric.encrypt(data, key, iv)
     assert len(ciphertext) == 48
     assert ciphertext[:32] == expected
@@ -75,6 +76,30 @@ def test_rsa_kem_independent_keys():
 def test_rsa_kem_rejects_bad_encapsulation(c):
     with pytest.raises(ValueError, match="Инкапсуляция"):
         rsa_kem.decapsulate(c, (3233, 2753))
+
+
+@pytest.mark.parametrize(
+    "key",
+    [None, (), (3233,), (3233, 17, 1), [3233, 17], ("3233", 17), (3233, True),
+     (2, 17), (3234, 17), (2**64 + 1, 17), (3233, 1), (3233, 18), (3233, 3233)],
+)
+def test_rsa_kem_rejects_malformed_keys(key):
+    with pytest.raises(ValueError):
+        rsa_kem.encapsulate(key)
+    with pytest.raises(ValueError):
+        rsa_kem.decapsulate(1, key)
+
+
+@pytest.mark.parametrize("secret", [1, 53, 61, 3232])
+def test_rsa_kem_with_valid_small_key(secret, monkeypatch):
+    def randbelow(upper):
+        assert upper == 3232
+        return secret - 1
+
+    monkeypatch.setattr(rsa_kem.secrets, "randbelow", randbelow)
+    produced, encapsulation = rsa_kem.encapsulate((3233, 17))
+    assert 1 <= encapsulation < 3233
+    assert rsa_kem.decapsulate(encapsulation, (3233, 2753)) == produced == secret
 
 
 def test_dh_independent_keys():
@@ -150,6 +175,29 @@ def test_container_preserves_leading_zeroes(exchange):
     expected_width = 16 if isinstance(exchange, rsa_kem.RsaExchange) else 8
     assert all(len(value) == expected_width for value in json.loads(packed)["exchange"].values())
     assert decode(packed) == original
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("salt", b"\0"),
+        ("salt", bytearray(32)),
+        ("iv", b""),
+        ("iv", "00" * 16),
+        ("ciphertext", b""),
+        ("ciphertext", b"\0"),
+        ("ciphertext", [0] * 16),
+        ("exchange", None),
+        ("exchange", rsa_kem.RsaExchange(2**64 + 1, 17, 1)),
+        ("exchange", rsa_kem.RsaExchange(3233, 17, 0)),
+        ("exchange", dh.DhExchange(29, 4, 6, 7)),
+        ("exchange", dh.DhExchange(29, 2, 6, 29)),
+    ],
+)
+def test_container_encoder_rejects_invalid_fields(field, value):
+    container = Container(bytes(32), bytes(16), bytes(16), rsa_kem.RsaExchange(3233, 17, 2790))
+    with pytest.raises(ValueError):
+        encode(replace(container, **{field: value}))
 
 
 def _encoded_fields(method="rsa-kem"):
@@ -282,6 +330,24 @@ def test_file_cycle_really_reopens_the_container(tmp_path, monkeypatch):
     assert not restored.exists()
 
 
+@pytest.mark.parametrize("method", ["rsa-kem", "dh"])
+def test_cli_checks_restored_file_after_writing(method, tmp_path, monkeypatch, capsys):
+    source = tmp_path / "input.bin"
+    packed, restored = tmp_path / "packed", tmp_path / "restored"
+    source.write_bytes(b"0123456789")
+    write = workflow.write_new_file
+
+    def write_truncated_result(path, data):
+        write(path, data[:1] if path == restored else data)
+
+    monkeypatch.setattr(workflow, "write_new_file", write_truncated_result)
+    assert main.main([method, str(source), str(packed), str(restored)]) == 1
+    output = capsys.readouterr()
+    assert not output.out
+    assert "Записанный восстановленный файл отличается от исходного" in output.err
+    assert restored.read_bytes() == b"0"
+
+
 def test_direct_dh_control(tmp_path):
     source = Path(__file__).resolve().parents[1] / "fixtures" / "message.txt"
     destination = tmp_path / "control"
@@ -293,3 +359,5 @@ def test_direct_dh_control(tmp_path):
         assert result[field] is True
     assert result["input_sha256"] == result["restored_sha256"]
     assert (destination / "restored.bin").read_bytes() == source.read_bytes()
+    exchange = decode((destination / "container.json").read_bytes()).exchange
+    assert exchange == dh.DhExchange(result["p"], result["g"], result["A"], result["B"])

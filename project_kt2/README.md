@@ -6,12 +6,14 @@
 
 Программа использует стандартную библиотеку Python 3.10+ и выданный `support/kt2_kdf.py`. В рабочем репозитории команды запускайте из `project_kt2/` через `../.venv/bin/python`. В распакованном архиве выберите доступный интерпретатор Python 3.10+ и при необходимости замените в командах `python3` его путём.
 
-Выданный комплект уже включён в архив. Для рабочей копии Git, в которой каталога `support/` ещё нет, скопируйте из исходных материалов три файла:
+Выданный комплект включён в локальный ZIP для сдачи. В Git каталог `support/` исключён. В чистом клоне команды `python3 main.py --help` и `python3 -m research.dh_control --help` доступны сразу. Для запуска и тестов получите комплект через канал курса, доступный вашей команде. Сверьте три контрольные суммы в [списке исходников](checks/SOURCES.md) и подключите файлы из полученного каталога. Укажите его абсолютный путь в `KDF_DIR`. В имеющейся рабочей копии таким источником может быть локальный `crypto/support/`.
 
 ```sh
 mkdir -p support
-cp ../crypto/support/kt2_kdf.py ../crypto/support/test_kt2_kdf.py ../crypto/support/README_KT2.md support/
+cp "$KDF_DIR/kt2_kdf.py" "$KDF_DIR/test_kt2_kdf.py" "$KDF_DIR/README_KT2.md" support/
 ```
+
+При отсутствии KDF запуск вернёт код 1 с указанием на эту инструкцию. Комплект и ZIP с ним передавайте только через разрешённые каналы курса.
 
 ```sh
 mkdir -p run/demo
@@ -22,7 +24,7 @@ cmp fixtures/message.txt run/demo/dh.bin
 python3 -m research.dh_control fixtures/message.txt run/control
 ```
 
-Для успешного файлового цикла программа сообщает, что секреты и ключи совпали и что файлы совпали побайтно. Для нового прогона укажите новые выходные пути. Родительские каталоги файловых результатов должны существовать. На ошибке обработки CLI возвращает код 1 и печатает сообщение в stderr. Ошибка аргументов возвращает код 2. Запись открывает выходные файлы в режиме исключительного создания и удаляет неполный файл при ошибке записи. Если ошибка возникла после сохранения контейнера, контейнер остаётся на диске для проверки.
+CLI сообщает о побайтном совпадении после записи и повторного чтения восстановленного файла. Для нового прогона укажите новые выходные пути. Родительские каталоги файловых результатов должны существовать. При ошибке обработки CLI возвращает код 1 и печатает сообщение в stderr. Ошибка аргументов возвращает код 2. Запись открывает выходные файлы в режиме исключительного создания и удаляет неполный файл при исключении записи. Расхождение при контрольном чтении также завершает команду с ошибкой. Записанные файлы в этом случае доступны для диагностики.
 
 ## Проверки
 
@@ -50,6 +52,67 @@ python3 -m pytest -p no:cacheprovider -q tests
 | `research/` | [Прямой контроль DH](research/README.md) и фактический открытый протокол |
 
 У обеих сторон одинаковые механизм, вариант и открытый `salt`. Отправитель формирует `salt` и IV раздельно через `secrets`. Получатель использует прочитанные значения. Во время полного цикла секретное состояние получателя живёт в памяти процесса. Для расшифрования контейнера в другом запуске понадобилось бы отдельно предоставить это состояние. Программа моделирует стороны внутри одного запуска.
+
+### Схема вызовов RSA-KEM
+
+```text
+main → run_roundtrip("rsa-kem", source, packed, restored)
+  source.read_bytes() → исходные байты
+  _sender_exchange
+    generate_keypair → _random_prime → _is_valid_prime → miller_rabin → mod_pow
+    rsa_keypair → проверка простоты, extended_gcd, mod_inverse(phi, e)
+    Открытый (n, e) → encapsulate → rsa_encrypt → mod_pow → (z, c)
+    Результат → RsaExchange(n, e, c), z, RsaRecipient с закрытым (n, d)
+  secrets.token_bytes(32) → salt, secrets.token_bytes(16) → IV
+  _derive_key(z, RsaExchange, salt) → derive_key(z, n, "rsa-kem", 6, salt)
+  symmetric.encrypt → expand_key → cbc_encrypt → encrypt_rounds
+  encode → write_new_file(packed, ...) → packed.read_bytes() → decode
+  _recipient_secret(прочитанный RsaExchange, RsaRecipient)
+    Сверка (n, e) → decapsulate(прочитанный c, (n, d)) → rsa_decrypt → mod_pow → z'
+  _derive_key(z', прочитанный RsaExchange, прочитанный salt) → ключ получателя
+  Сравнение секретов и ключей → symmetric.decrypt
+    expand_key → cbc_decrypt → decrypt_rounds, проверка и снятие PKCS#7
+  Сравнение байтов → write_new_file(restored, ...) → restored.read_bytes()
+  Сравнение с исходными байтами → RoundTripResult → сообщение CLI
+```
+
+### Схема вызовов DH
+
+```text
+main → run_roundtrip("dh", source, packed, restored)
+  source.read_bytes() → исходные байты
+  _sender_exchange
+    Два вызова DhParticipant.generate → secrets.randbelow, dh_public → mod_pow
+    Алиса вычисляет A, Боб вычисляет B. validate_group проверяет p и g
+      miller_rabin, факторы p−1, mod_pow для проверки образующего
+    Алиса: shared_secret(B) → dh_shared → проверка B → mod_pow → z_A
+    Результат → DhExchange(p, g, A, B), z_A, состояние Боба
+  secrets.token_bytes(32) → salt, secrets.token_bytes(16) → IV
+  _derive_key(z_A, DhExchange, salt) → derive_key(z_A, p, "dh", 6, salt)
+  symmetric.encrypt → expand_key → cbc_encrypt → encrypt_rounds
+  encode → write_new_file(packed, ...) → packed.read_bytes() → decode
+  _recipient_secret(прочитанный DhExchange, состояние Боба)
+    Сверка (p, g, B) → shared_secret(прочитанный A) → dh_shared
+    Проверка A → mod_pow → z_B
+  _derive_key(z_B, прочитанный DhExchange, прочитанный salt) → ключ Боба
+  Сравнение секретов и ключей → symmetric.decrypt
+    expand_key → cbc_decrypt → decrypt_rounds, проверка и снятие PKCS#7
+  Сравнение байтов → write_new_file(restored, ...) → restored.read_bytes()
+  Сравнение с исходными байтами → RoundTripResult → сообщение CLI
+```
+
+### Контракты на границах модулей
+
+| Вызов | Аргументы и результат | Проверка |
+|---|---|---|
+| `run_roundtrip(method, source, packed, restored)` | Строка механизма и три `Path`. Возвращает `RoundTripResult(exchange, input_size, ciphertext_size)` с открытыми данными и длинами в байтах | Разные пути, новые выходы, совпадение секретов, ключей, байтов до и после записи. Ошибки файловой системы дают `OSError`, несовпадения и неправильный формат дают `ValueError` |
+| `encapsulate(public_key)`, `decapsulate(c, private_key)` | Кортежи `(n, e)`, `(n, d)` из целых. Результаты `(z, c)` и целое `z'` | Нечётный `15 ≤ n < 2⁶⁴`, нечётные `1 < e,d < n`, `1 ≤ c < n`. Нарушение контракта даёт `ValueError` |
+| `DhParticipant.generate(p, g)`, `shared_secret(peer_public)` | Целые параметры полной группы. Возвращают локальное состояние стороны и числовой секрет. Вторая сторона передаёт только открытое значение | Проверка модуля, образующего, диапазонов и согласованной группы. Недопустимые параметры дают `ValueError` |
+| `derive_key(secret, modulus, method, 6, salt)` | Целые секрет и модуль, строка механизма, целый вариант и ровно 32 байта соли. Результат — 16 байт | `1 ≤ secret < modulus`. Секрет кодируется big-endian по ширине модуля. Ошибочные аргументы дают `ValueError`. При отсутствующем KDF файловый сценарий выдаёт `RuntimeError` |
+| `symmetric.encrypt(data, key, iv)`, `symmetric.decrypt(ciphertext, key, iv)` | Байты, ключ и IV по 16 байт. Результат — байты. Адаптер связывает раундовые ключи с `encrypt_rounds(block, round_keys)` / `decrypt_rounds(block, round_keys)` и передаёт в CBC вызов `block → bytes` | AES проверяет длину ключа и блока, CBC проверяет длину шифртекста и PKCS#7. Ошибки длины или дополнения дают `ValueError` |
+| `encode(container)`, `decode(raw)` | `Container(salt, iv, ciphertext, exchange)` ↔ байты JSON UTF-8. `exchange` — `RsaExchange` или `DhExchange` | Общие проверки полей и диапазонов. При разборе дополнительно проверяются версия, схема и каноническое кодирование. Некорректные данные дают `ValueError` |
+
+Ошибки `OSError`, `ValueError` и `RuntimeError` файлового сценария обрабатывает CLI. Получатель использует прочитанные открытые поля и своё локальное состояние. Сравнение секретов, ключей и результатов относится к проверяющей части запуска.
 
 RSA выбирает два разных 32-битных нечётных простых из диапазона ЛР7 и показатель 65537. У обоих множителей выставлены два старших бита, поэтому `n` имеет 64 бита. Секрет RSA-KEM и инкапсуляция лежат в `1..n−1`. Ключ получателя до инкапсуляции известен из локального состояния.
 
@@ -83,5 +146,7 @@ JSON в UTF-8. Числовые поля обмена сериализуются
 ```sh
 python3 -m checks.package submission/kt2-v6.zip
 ```
+
+Упаковщик создаёт новый файл. Если это имя уже занято, укажите другой путь, например `submission/kt2-v6-rebuild.zip`.
 
 Архив содержит только проектные файлы и один экземпляр комплекта KDF. Оригинальные лабораторные, исходные материалы курса, виртуальное окружение и временные запуски хранятся вне него. Основной опыт исследования и материалы защиты остаются отдельными этапами.

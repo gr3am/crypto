@@ -5,8 +5,6 @@ import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from support.kt2_kdf import derive_key
-
 from . import dh, rsa_kem, symmetric
 from .container import SALT_SIZE, SUITE_ID, Container, Exchange, decode, encode
 from .aes import BLOCK_SIZE
@@ -53,6 +51,15 @@ def _recipient_secret(exchange: Exchange, recipient: RsaRecipient | dh.DhPartici
 
 
 def _derive_key(secret: int, exchange: Exchange, salt: bytes) -> bytes:
+    try:
+        from support.kt2_kdf import derive_key
+    except ModuleNotFoundError as error:
+        if error.name not in {"support", "support.kt2_kdf"}:
+            raise
+        raise RuntimeError(
+            "Не найден выданный KDF (support/kt2_kdf.py). Подключите комплект по README.md"
+        ) from error
+
     if isinstance(exchange, rsa_kem.RsaExchange):
         return derive_key(secret, exchange.n, rsa_kem.METHOD, SUITE_ID, salt)
     return derive_key(secret, exchange.p, dh.METHOD, SUITE_ID, salt)
@@ -98,4 +105,6 @@ def run_roundtrip(method: str, source: Path, packed: Path, restored: Path) -> Ro
     if recovered != original:
         raise ValueError("Восстановленные данные отличаются от исходных")
     write_new_file(restored, recovered)
+    if restored.read_bytes() != original:
+        raise ValueError("Записанный восстановленный файл отличается от исходного")
     return RoundTripResult(received.exchange, len(original), len(received.ciphertext))
