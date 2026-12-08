@@ -36,8 +36,8 @@
 | ЛР5 режимы | 74 | 11 |
 | ЛР6 арифметика | 65 | 0 |
 | ЛР7 RSA | 88 | 24 |
-| ЛР8 DH и Эль-Гамаль | 51 | 58 |
-| Всего | 304 | 105 |
+| ЛР8 DH и Эль-Гамаль | 76 | 33 |
+| Всего | 329 | 80 |
 
 Команды из корня рабочего репозитория:
 
@@ -47,5 +47,5 @@ export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
 .venv/bin/python -B -m pytest -p no:cacheprovider -q labs/mskzi-s1-lab5-*/lab5/tests -k 'not ctr_recover and not cbc_forge'
 .venv/bin/python -B -m pytest -p no:cacheprovider -q labs/mskzi-s1-lab6-*/lab6/tests
 .venv/bin/python -B -m pytest -p no:cacheprovider -q labs/mskzi-s1-lab7-*/lab7/tests -k 'not recovery and not recovered and not different_second_exponent and not invalid_attack and not valid_prime_range'
-.venv/bin/python -B -m pytest -p no:cacheprovider -q labs/mskzi-s1-lab8-*/lab8/tests -k 'test_core_dh or test_core_elgamal or test_core_distinct_ephemeral or test_edge_bad_group_or_private or test_edge_bad_shared or test_edge_order_two_in_teaching_group'
+.venv/bin/python -B -m pytest -p no:cacheprovider -q labs/mskzi-s1-lab8-*/lab8/tests -k 'test_core_dh or test_core_elgamal or test_core_distinct_ephemeral or test_edge_bad_group_or_private or test_edge_bad_shared or test_edge_order_two_in_teaching_group or test_edge_bad_public_key or test_edge_bad_private_key or test_edge_bad_ephemeral'
 ```
