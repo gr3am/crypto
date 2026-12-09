@@ -1,0 +1,18 @@
+{
+  "experiment": "direct-dh",
+  "suite_id": 6,
+  "connections": 1,
+  "p": 4294967291,
+  "g": 2,
+  "group_order": 4294967290,
+  "A": 2852833215,
+  "B": 582806540,
+  "public_values_valid": true,
+  "shared_secrets_equal": true,
+  "keys_equal": true,
+  "files_equal": true,
+  "input_size": 205,
+  "ciphertext_size": 208,
+  "input_sha256": "1ada12979a384f841c67755df7352a5b9f0ba606cfc8134f8ec6c5d4a053ead9",
+  "restored_sha256": "1ada12979a384f841c67755df7352a5b9f0ba606cfc8134f8ec6c5d4a053ead9"
+}

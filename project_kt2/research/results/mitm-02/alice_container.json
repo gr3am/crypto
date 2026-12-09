@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "suite_id": 6,
+  "method": "dh",
+  "salt": "4d558d91e85029d29ed5b7529aa80c1c9c42c21c78b73ae4a5015337afe94d4d",
+  "iv": "0ca09e16b062d85d67ab1bcde563abf9",
+  "ciphertext": "o8ui+PzHcWVz/izGxnXTPdF98DKqI19KLVI0+cPEXCmQRKWcEC88+3p6YtldSFyWQpqML4PsNIH9hhvWQNn0X2B5YF1Xl8EDUIOyZ8BgqXSPpyLWJIH6ssVyBGmY8HjD0tFbVGPTcWpatjuETh6rvVnT7lIzxUEFPpGjw/ra8fv93l/QWEH4Sc/Vg3JRhuc3nJvbSd23YayyQwreSPM/w0osJeriGBMxG6BgMdcUBZmgYM/vecAHHLNW0fBdTxG7nkOSDTSAxj1pdxpQ81qwHA==",
+  "exchange": {
+    "p": "fffffffb",
+    "g": "00000002",
+    "A": "405dc214",
+    "B": "fb6ca179"
+  }
+}

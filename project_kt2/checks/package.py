@@ -1,4 +1,5 @@
-"""Собирает технический ZIP с исходным комплектом KDF."""
+
+"""Собирает полный технический ZIP с исходным комплектом KDF."""
 
 import argparse
 from pathlib import Path
@@ -6,6 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
 CONTENTS = (
     "README.md",
     "PROGRESS.md",
@@ -30,7 +32,19 @@ CONTENTS = (
     "fixtures/byte-values.bin",
     "research/README.md",
     "research/dh_control.py",
+    "research/mitm.py",
+    "research/verify_mitm.py",
     "research/control_protocol.json",
+    "research/results/control-02/protocol.json",
+    "research/results/control-02/container.json",
+    "research/results/control-02/restored.bin",
+    "research/results/control-02/exit_code.txt",
+    "research/results/mitm-02/protocol.json",
+    "research/results/mitm-02/alice_container.json",
+    "research/results/mitm-02/bob_container.json",
+    "research/results/mitm-02/bob_restored.bin",
+    "research/results/mitm-02/relay_restored.bin",
+    "research/results/mitm-02/exit_code.txt",
     "checks/SOURCES.md",
     "checks/TEST_LOG.md",
     "checks/package.py",
@@ -40,15 +54,23 @@ CONTENTS = (
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="имя нового архива ZIP")
+    parser.add_argument(
+        "output",
+        type=Path,
+        help="имя нового архива ZIP"
+    )
     output = parser.parse_args().output
+
     for member in CONTENTS:
         if not (ROOT / member).is_file():
             parser.error(f"Отсутствует обязательный файл {member}")
+
     output.parent.mkdir(parents=True, exist_ok=True)
+
     with ZipFile(output, "x", ZIP_DEFLATED) as archive:
         for member in CONTENTS:
             archive.write(ROOT / member, f"kt2-v6/{member}")
+
     print(output)
 
 
